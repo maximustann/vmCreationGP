@@ -1,0 +1,86 @@
+parent.0 = koza.params
+
+# We have one function set, of class GPFunctionSet
+gp.fs.size = 1
+gp.fs.0 = ec.gp.GPFunctionSet
+
+# We'll call the function set "f0"
+gp.fs.0.name = f0
+
+
+# Problem specific parameters
+PMCPU               = 13200
+PMMEM               = 16000
+PMENERGY            = 540
+VMCPUOverheadRate   = 0.1
+VMMemOverhead       = 300
+k                   = 0.7
+
+readFileStartFrom   = 0
+readFileEnd         = 9
+testCasePath        = src/data/containerData/container200/testCase
+osPath              = src/data/OSData/OS3Container200/testCase
+vmConfigPath        = src/data/VMData/VMConfig_small.csv
+
+
+
+
+
+# We have nine functions in the function set. They are:
+gp.fs.0.size = 9
+gp.fs.0.func.0 = functions.Add
+gp.fs.0.func.0.nc = nc2
+gp.fs.0.func.1 = functions.Mul
+gp.fs.0.func.1.nc = nc2
+gp.fs.0.func.2 = functions.Sub
+gp.fs.0.func.2.nc = nc2
+gp.fs.0.func.3 = functions.Div
+gp.fs.0.func.3.nc = nc2
+gp.fs.0.func.4 = functions.Lt
+gp.fs.0.func.4.nc = nc2
+gp.fs.0.func.5 = functions.CoCPU
+gp.fs.0.func.5.nc = nc0
+gp.fs.0.func.6 = functions.CoMem
+gp.fs.0.func.6.nc = nc0
+gp.fs.0.func.7 = functions.VmCPU
+gp.fs.0.func.7.nc = nc0
+gp.fs.0.func.8 = functions.VmMem
+gp.fs.0.func.8.nc = nc0
+
+pop.subpop.0.size = 100
+
+# my selection choice
+# gp.koza.xover.source.0 = ec.select.FitProportionateSelection
+gp.koza.xover.source.0 = ec.select.TournamentSelection
+
+# mutation source is from FitProportionateSelection
+# gp.koza.mutate.source.0 = ec.select.FitProportionateSelection
+gp.koza.mutate.source.0 = ec.select.TournamentSelection
+
+# Reproduction will use Tournament Selection
+breed.reproduce.source.0 = ec.select.TournamentSelection
+
+# mutation maxdepth
+gp.koza.mutate.maxdepth = 7
+
+# cross maxdepth = 7
+gp.koza.xover.maxdepth = 7
+
+# maximum tree depth
+gp.koza.half.max-depth = 7
+
+# unless he overrided them locally.
+# I am not sure about these two parameters
+gp.koza.grow.min-depth = 1
+gp.koza.grow.max-depth = 7
+
+generations = 500
+
+select.tournament.size = 3
+
+eval.problem = main.VMCreationProblem
+eval.problem.data = main.DoubleData
+
+# output statistics to the file
+# the run was started in
+stat.file                   $out.stat

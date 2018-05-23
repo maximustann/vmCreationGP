@@ -1,0 +1,503 @@
+package main;
+
+import com.opencsv.CSVReader;
+import ec.EvolutionState;
+import ec.Individual;
+import ec.gp.GPIndividual;
+import ec.gp.GPProblem;
+import ec.gp.koza.KozaFitness;
+import ec.simple.SimpleProblemForm;
+import ec.util.Parameter;
+import ec.util.ParameterDatabase;
+import main.DoubleData;
+
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.Reader;
+import java.lang.reflect.Array;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Scanner;
+import java.util.TreeMap;
+
+public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
+    public static final String P_DATA = "data";
+    public static double PMCPU;
+    public static double PMMEM;
+    public static double PMENERGY;
+    public static final String P_FILE = "file";
+
+    private String testCasePath;
+    private String osPath;
+    private String vmConfigPath;
+
+
+    // A list of containers
+    public ArrayList<ArrayList<Double[]>> inputX = new ArrayList<ArrayList<Double[]>>();
+
+    // A list of candidate VMs, each vm has an array which includes its CPU and Mem capacity
+    public ArrayList<Double[]> vmTypeList = new ArrayList<>();
+
+
+
+    public static double VMCPUOverheadRate;
+    public static double VMMemOverhead;
+
+    public double containerCPU;
+    public double containerMem;
+
+
+    public double currentPMCPUremain;
+    public double currentPMMemremain;
+
+    public double currentVMCPUCapacity;
+    public double currentVMMemCapacity;
+
+//    public double currentPMCPUusage;
+//    public double currentPMMemusage;
+
+    private double k;
+
+    private int start;
+    private int end;
+
+    public void setup(final EvolutionState state, final Parameter base){
+
+        // very important
+        super.setup(state, base);
+        if (!(input instanceof DoubleData)){
+            state.output.fatal("GPData class must subclasses from " + DoubleData.class,
+                    base.push(P_DATA), null);
+        }
+
+
+        Parameter pmCPUP = new Parameter("PMCPU");
+        Parameter pmMemP = new Parameter("PMMEM");
+        Parameter pmEnergyP = new Parameter("PMENERGY");
+        Parameter vmCPUOverheadRateP = new Parameter("VMCPUOverheadRate");
+        Parameter vmMemOverheadP = new Parameter("VMMemOverhead");
+        Parameter kP = new Parameter("k");
+        Parameter readFileStartFromP = new Parameter("readFileStartFrom");
+        Parameter readFileEndP = new Parameter("readFileEnd");
+        Parameter testCasePathP = new Parameter("testCasePath");
+        Parameter osPathP = new Parameter("osPath");
+        Parameter vmConfigPathP = new Parameter("vmConfigPath");
+
+
+        PMCPU = state.parameters.getDouble(pmCPUP, null);
+        PMMEM = state.parameters.getDouble(pmMemP, null);
+        PMENERGY = state.parameters.getDouble(pmEnergyP, null);
+        VMCPUOverheadRate = state.parameters.getDouble(vmCPUOverheadRateP, null);
+        VMMemOverhead = state.parameters.getDouble(vmMemOverheadP, null);
+
+        k = state.parameters.getDouble(kP, null);
+        start = state.parameters.getInt(readFileStartFromP, null);
+        end = state.parameters.getInt(readFileEndP, null);
+
+        testCasePath = state.parameters.getString(testCasePathP, null);
+        osPath = state.parameters.getString(osPathP, null);
+        vmConfigPath = state.parameters.getString(vmConfigPathP, null);
+
+
+
+        readFromFiles(start, end);
+        readVMConfig();
+//        InputStream item = state.parameters.getResource(base.push(P_FILE), null);
+    }
+
+
+    private Integer VMCreation(
+                            final EvolutionState state,
+                            final Individual ind,
+                            final int threadnum){
+        Integer choosedVM = null;
+        double vmScore = 0;
+        DoubleData input = (DoubleData) (this.input);
+
+
+        // Loop throughout the VM types
+        for(int vmTypeCount = 0; vmTypeCount < vmTypeList.size(); ++vmTypeCount){
+            currentVMCPUCapacity = vmTypeList.get(vmTypeCount)[0];
+            currentVMMemCapacity = vmTypeList.get(vmTypeCount)[1];
+
+
+            // Calculate the resource that one container needed
+            double cpuNeeded = containerCPU + VMCPUOverheadRate * vmTypeList.get(vmTypeCount)[0];
+            double memNeeded = containerMem + VMMemOverhead;
+
+            // If the vm does not have enough resources, just skip
+            // Filter out the invalid solution
+            if(vmTypeList.get(vmTypeCount)[0] < cpuNeeded
+                    || vmTypeList.get(vmTypeCount)[1] < memNeeded){
+                continue;
+            }
+
+
+            // Evaluate the GP rule
+            ((GPIndividual) ind).trees[0].child.eval(
+                    state, threadnum, input, stack, (GPIndividual) ind, this);
+
+            // If this is the first time evaluation or found a better VM
+            if(choosedVM == null || vmScore < input.x){
+                choosedVM = vmTypeCount;
+                vmScore = input.x;
+            } // end if
+        }
+        return choosedVM;
+    }
+
+
+    /**
+     *
+     * @param vmResourceList A list of vm remain resources
+     * @param containerCPU The container required CPU
+     * @param containerMem The container required Memory
+     * @return The index of the VM in the vmReseourceList
+     */
+    private Integer VMSelection(ArrayList<Double[]> vmResourceList, Double containerCPU, Double containerMem){
+        Integer choosedVM = null;
+        Double BestScore = null;
+
+        // Loop through the VMs in the existing VM list
+        for (int vmCount = 0; vmCount < vmResourceList.size(); ++vmCount) {
+
+            // Get the remaining VM resources
+            double vmCPUremain = vmResourceList.get(vmCount)[0];
+            double vmMemremain = vmResourceList.get(vmCount)[1];
+
+
+            // If the remaining resource is enough for the container
+            if (vmCPUremain > containerCPU && vmMemremain > containerMem) {
+
+
+                // Currently we hard-code BestFit inside the VMselection method
+                Double vmScore = BestFit(
+                                        vmCPUremain,
+                                        vmMemremain,
+                                        containerCPU,
+                                        containerMem,
+                                        vmResourceList.get(vmCount)[0],
+                                        vmResourceList.get(vmCount)[1]);
+
+                if (choosedVM == null || vmScore < BestScore) {
+                    choosedVM = vmCount;
+                    BestScore = vmScore;
+                }
+
+            } // End if
+        } // End for loop through the VMs in the existing VM list
+        return choosedVM;
+
+    }
+
+    /**
+     * Calculate a score for a bin, currently, we use the sub method
+     * @param binCPU
+     * @param binMem
+     * @param itemCPU
+     * @param itemMem
+     * @param maxCpu The configuration CPU
+     * @param maxMem The configuration Memory
+     * @return A score for this bin
+     */
+    private double BestFit(Double binCPU, Double binMem, Double itemCPU, Double itemMem, Double maxCpu, Double maxMem){
+        double score = 0;
+        // First step, normalize cpu and mem
+        // Second step, score = |cpu - mem|
+
+        // We use the (residual resources) / total resource, to normalize
+        double normalizedCPU = (binCPU - itemCPU) / maxCpu;
+        double normalizedMem = (binMem - itemMem) / maxMem;
+
+
+
+        // We want to have a positive value
+        if(normalizedCPU > normalizedMem)
+            score = normalizedCPU - normalizedMem;
+        else
+            score = normalizedMem - normalizedCPU;
+
+
+        return score;
+    }
+
+
+    /**
+     * VMAllocation allocates a VM to a PM
+     * @param pmResourceList is a list of remaining resources of PM, not the acutal used resources
+     * @param VMCPUCapacity the cpu capacity of a VM
+     * @param VMMemCapacity the memory capacity of a VM
+     * @return an index of a PM
+     */
+    private Integer VMAllocation(ArrayList<Double[]> pmResourceList, double VMCPUCapacity, double VMMemCapacity){
+        Integer choosedPM = null;
+        Double BestScore = null;
+
+        // Loop through the PMs in the existing PM list
+        for(int pmCount = 0; pmCount < pmResourceList.size(); ++pmCount){
+            double pmCPUremain = pmResourceList.get(pmCount)[0];
+            double pmMemremain = pmResourceList.get(pmCount)[1];
+
+            // If the remaining resource is enough for the container
+            if (pmCPUremain > VMCPUCapacity && pmMemremain > VMMemCapacity) {
+                // We also hard-coded the Best Fit for choosing a PM using the remaining resources of PMs
+                Double pmScore = BestFit(
+                        pmCPUremain,
+                        pmMemremain,
+                        VMCPUCapacity,
+                        VMMemCapacity,
+                        PMCPU,PMMEM);
+
+                // First time choose
+                if (choosedPM == null || pmScore < BestScore) {
+                    choosedPM = pmCount;
+                    BestScore = pmScore;
+                }
+            } // End if
+        }
+
+        return choosedPM;
+    }
+
+    /**
+     * This is the main loop
+     * @param state
+     * @param ind
+     * @param subpopulation
+     * @param threadnum
+     */
+    public void evaluate(final EvolutionState state,
+                         final Individual ind,
+                         final int subpopulation,
+                         final int threadnum) {
+        if (!ind.evaluated) { // Don't bother re-evaluating
+
+
+            // initialize the resource lists
+            ArrayList<Double> resultList = new ArrayList<Double>();
+            ArrayList<Double[]> pmResourceList = new ArrayList<Double[]>();
+            ArrayList<Double[]> pmActualUsageList = new ArrayList<Double[]>();
+            ArrayList<Double[]> vmResourceList = new ArrayList<Double[]>();
+//            ArrayList<ArrayList<Integer>> pmVMList = new ArrayList<ArrayList<Integer>>();
+            HashMap<Integer, Integer> VMPMMapping = new HashMap<>();
+            HashMap<Integer, Integer> VMIndexTypeMapping = new HashMap<>();
+
+
+
+
+            // Loop through the testCases
+            for (int testCase = 0; testCase <= end - start; ++testCase) {
+                ArrayList<Double[]> containers= inputX.get(testCase);
+                ArrayList<Double> stepwiseEnergy = new ArrayList<Double>();
+
+
+                // Start simulation
+                for(int containerCount = 0; containerCount < containers.size(); ++containerCount) {
+
+                    containerCPU = containers.get(containerCount)[0];
+                    containerMem = containers.get(containerCount)[1];
+
+
+                    Integer choosedVM = null;
+                    DoubleData input = (DoubleData) (this.input);
+                    Integer BestVM = null;
+//                    double vmScore = 0;
+
+
+                    // We first try to choose an existing VM
+                    choosedVM = VMSelection(vmResourceList, containerCPU, containerMem);
+
+                    // If there is no existing VM, we try to create a new one
+                    if (choosedVM == null) {
+
+                        // Use the creation rule to choose a type of VM
+                        choosedVM = VMCreation(state, ind, threadnum);
+
+
+
+                        // Subtract the container resources from the VM
+                        vmResourceList.add(new Double[]{
+                                vmTypeList.get(choosedVM)[0] - containerCPU - vmTypeList.get(choosedVM)[0] * VMCPUOverheadRate,
+                                vmTypeList.get(choosedVM)[1] - containerMem - VMMemOverhead
+                        });
+
+                        // Whenever we create a new VM, map its index in the VMResourceList to its type for future purpose
+                        VMIndexTypeMapping.put(vmResourceList.size(), choosedVM);
+
+                        // After creating a VM, we will choose a PM to allocate
+                        Integer choosedPM = VMAllocation(pmResourceList,
+                                vmTypeList.get(choosedVM)[0],
+                                vmTypeList.get(choosedVM)[1]);
+
+                        // If we cannot choose a PM
+                        if (choosedPM == null) {
+
+                            // Add the VM to the PM
+                            pmResourceList.add(new Double[]{
+                                    PMCPU - vmTypeList.get(choosedVM)[0],
+                                    PMMEM - vmTypeList.get(choosedVM)[1]
+                            });
+
+                            // Add the Actual usage to the PM
+                            pmActualUsageList.add(new Double[]{
+                                    PMCPU - containerCPU - vmTypeList.get(choosedVM)[0] * VMCPUOverheadRate,
+                                    PMMEM - containerMem - VMMemOverhead
+                            });
+
+                            // Map the VM to the PM
+                            VMPMMapping.put(vmResourceList.size() - 1, pmResourceList.size() - 1);
+
+
+                            // Else allocate to an existing PM
+                        } else {
+
+                            currentPMCPUremain = pmResourceList.get(choosedPM)[0] - vmTypeList.get(choosedVM)[0];
+                            currentPMMemremain = pmResourceList.get(choosedPM)[1] - vmTypeList.get(choosedVM)[1];
+
+
+
+                            // update the PM resources
+                            // pm resources - vm size
+                            pmResourceList.set(choosedPM, new Double[]{
+                                    currentPMCPUremain,
+                                    currentPMMemremain
+                            });
+
+                            // update the actual resources
+                            // Actual usage - container required - vm overhead
+                            pmActualUsageList.set(choosedPM, new Double[] {
+                                    pmActualUsageList.get(choosedPM)[0] - containerCPU - vmTypeList.get(choosedVM)[0] * VMCPUOverheadRate,
+                                    pmActualUsageList.get(choosedPM)[1] - containerMem - VMMemOverhead
+                            });
+
+                            // Map the VM to the PM
+                            VMPMMapping.put(vmResourceList.size() - 1, choosedPM);
+
+                        } // End else
+
+                        // Choosed a VM, now we can allocate the container
+                        // We need to update the actual usage of PM
+                    } else {
+
+                        // update the VM resources
+                        vmResourceList.set(choosedVM, new Double[]{
+                                vmResourceList.get(choosedVM)[0] - containerCPU,
+                                vmResourceList.get(choosedVM)[1] - containerMem
+                        });
+
+                        // Find the pmIndex in the mapping
+                        int pmIndex = VMPMMapping.get(choosedVM);
+
+                        // update the PM actual resources
+                        pmActualUsageList.set(pmIndex, new Double[]{
+                                pmActualUsageList.get(pmIndex)[0] - containerCPU,
+                                pmActualUsageList.get(pmIndex)[1] - containerMem
+                        });
+
+                    } // End Else
+
+
+                    //for every 20 containers, we evaluate the current energy consumption
+                    if(containerCount > 0 && containerCount % 20 == 0) {
+                        Double en = energyCalculation(pmActualUsageList);
+                        stepwiseEnergy.add(en);
+                    }
+
+
+                } // End one testCase
+
+                // Now, it is time to calculate the energy consumption, how excited!
+                Double Energy = 0.0;
+                for(int i = 0; i < stepwiseEnergy.size(); i++){
+                    Energy += stepwiseEnergy.get(i);
+                }
+
+                // calculate the average increase of allocating a container for a taskCase,
+                // We want to minimize this value
+                resultList.add(Energy / containers.size());
+            } // End all testCases
+
+            // For the fitness value, we temporarily use the average energy as the fitness value
+            KozaFitness f = (KozaFitness) ind.fitness;
+            double aveFit = 0;
+            for(int i = 0; i < resultList.size(); ++i){
+                aveFit += resultList.get(i);
+            }
+            aveFit /= resultList.size();
+            System.out.println("aveFit = " + aveFit);
+
+            f.setStandardizedFitness(state, aveFit);
+//            f.hits = (int) binList.size();
+//
+//             set the evaluation state to true
+            ind.evaluated = true;
+        }
+    }
+
+    /**
+     * Calculate the energy consumption using the following equation:
+     * Energy = k * MaxEnergy + (1 - k)  * MaxEnergy * utilization_of_a_PM
+     * @param pmActualUsageList
+     * @return the energy consumption
+     */
+    private Double energyCalculation(ArrayList<Double[]> pmActualUsageList){
+        Double energy = 0.0;
+        for(int i = 0; i < pmActualUsageList.size(); i++){
+            energy += pmActualUsageList.get(i)[0] * PMENERGY * (1 - k) + k * PMENERGY;
+        }
+        return energy;
+    }
+
+    // we read containers from file
+    public void readFromFiles(int start, int end){
+
+        for(int i = start; i <= end; ++i){
+            String path = testCasePath + i + ".csv";
+            inputX.add(readFromFile(path));
+        }
+
+    }
+
+    public void readVMConfig(){
+        try {
+            Reader reader = Files.newBufferedReader(Paths.get(vmConfigPath));
+            CSVReader csvReader = new CSVReader(reader);
+            String[] nextRecord;
+            while((nextRecord = csvReader.readNext()) != null){
+                Double[] vm = new Double[2];
+                vm[0] = Double.parseDouble(nextRecord[0]);
+                vm[1] = Double.parseDouble(nextRecord[1]);
+                vmTypeList.add(vm);
+            }
+        } catch (IOException e1){
+            e1.printStackTrace();
+        }
+    }
+
+
+
+    // Read two column from the testCase file
+    public ArrayList<Double[]> readFromFile(String path){
+        ArrayList<Double[]> data = new ArrayList<Double[]>();
+        try {
+            Reader reader = Files.newBufferedReader(Paths.get(path));
+            CSVReader csvReader = new CSVReader(reader);
+            String[] nextRecord;
+            while((nextRecord = csvReader.readNext()) != null){
+                // [0] is for cpu, [1] is for mem
+                Double[] container = new Double[2];
+                container[0] = Double.parseDouble(nextRecord[0]);
+                container[1] = Double.parseDouble(nextRecord[1]);
+                data.add(container);
+            }
+        } catch (IOException e1){
+            e1.printStackTrace();
+        }
+        return data;
+    }
+
+}
+// The code is too damn long
