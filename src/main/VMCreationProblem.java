@@ -8,20 +8,12 @@ import ec.gp.GPProblem;
 import ec.gp.koza.KozaFitness;
 import ec.simple.SimpleProblemForm;
 import ec.util.Parameter;
-import ec.util.ParameterDatabase;
-import main.DoubleData;
-
-import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.Reader;
-import java.lang.reflect.Array;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Scanner;
-import java.util.TreeMap;
 
 public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
     public static final String P_DATA = "data";
@@ -33,13 +25,17 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
     private String testCasePath;
     private String osPath;
     private String vmConfigPath;
+    private String osProPath;
 
 
     // A list of containers
     public ArrayList<ArrayList<Double[]>> inputX = new ArrayList<ArrayList<Double[]>>();
 
     // A list of candidate VMs, each vm has an array which includes its CPU and Mem capacity
-    public ArrayList<Double[]> vmTypeList = new ArrayList<>();
+    public ArrayList<Double[]> vmTypeList = new ArrayList<Double[]>();
+
+    // An array of OS probability
+    public ArrayList<Double> OSPro = new ArrayList<Double>();
 
 
 
@@ -48,6 +44,8 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
 
     public double containerCPU;
     public double containerMem;
+    public int containerOS;
+    public double containerOSPro;
 
 
     public double currentPMCPUremain;
@@ -85,6 +83,7 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
         Parameter testCasePathP = new Parameter("testCasePath");
         Parameter osPathP = new Parameter("osPath");
         Parameter vmConfigPathP = new Parameter("vmConfigPath");
+        Parameter osProP = new Parameter("osProPath");
 
 
         PMCPU = state.parameters.getDouble(pmCPUP, null);
@@ -100,11 +99,13 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
         testCasePath = state.parameters.getString(testCasePathP, null);
         osPath = state.parameters.getString(osPathP, null);
         vmConfigPath = state.parameters.getString(vmConfigPathP, null);
+        osProPath = state.parameters.getString(osProP, null);
 
 
 
         readFromFiles(start, end);
         readVMConfig();
+        readOSPro();
 //        InputStream item = state.parameters.getResource(base.push(P_FILE), null);
     }
 
@@ -122,6 +123,7 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
         for(int vmTypeCount = 0; vmTypeCount < vmTypeList.size(); ++vmTypeCount){
             currentVMCPUCapacity = vmTypeList.get(vmTypeCount)[0];
             currentVMMemCapacity = vmTypeList.get(vmTypeCount)[1];
+            containerOSPro = OSPro.get(containerOS - 1);
 
 
             // Calculate the resource that one container needed
@@ -157,29 +159,33 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
      * @param containerMem The container required Memory
      * @return The index of the VM in the vmReseourceList
      */
-    private Integer VMSelection(ArrayList<Double[]> vmResourceList, Double containerCPU, Double containerMem){
+    private Integer VMSelection(ArrayList<Double[]> vmResourceList, Double containerCPU, Double containerMem, int containerOS){
         Integer choosedVM = null;
         Double BestScore = null;
 
         // Loop through the VMs in the existing VM list
         for (int vmCount = 0; vmCount < vmResourceList.size(); ++vmCount) {
 
-            // Get the remaining VM resources
+            // Get the remaining VM resources and OS
             double vmCPUremain = vmResourceList.get(vmCount)[0];
             double vmMemremain = vmResourceList.get(vmCount)[1];
+            int vmOS = vmResourceList.get(vmCount)[2].intValue();
 
 
             // If the remaining resource is enough for the container
-            if (vmCPUremain > containerCPU && vmMemremain > containerMem) {
+            // And the OS is compatiable
+            if (vmCPUremain > containerCPU && vmMemremain > containerMem && vmOS == containerOS) {
 
 
-                // Currently we hard-code BestFit inside the VMselection method
+                // Currently we hard-code BestFit inside the VM selection method
+                // Notice that, the selection of VM does not take consideration of OS. We have filtered them out.
+                // @Warning we might change it to GPHH later
                 Double vmScore = BestFit(
                                         vmCPUremain,
                                         vmMemremain,
                                         containerCPU,
                                         containerMem,
-                                        vmResourceList.get(vmCount)[0],
+                                        vmResourceList.get(vmCount)[0],                 //
                                         vmResourceList.get(vmCount)[1]);
 
                 if (choosedVM == null || vmScore < BestScore) {
@@ -290,8 +296,11 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
 
             // Loop through the testCases
             for (int testCase = 0; testCase <= end - start; ++testCase) {
+                // Get all the containers
                 ArrayList<Double[]> containers= inputX.get(testCase);
-                ArrayList<Double> stepwiseEnergy = new ArrayList<Double>();
+
+                // the total energy
+                Double Energy = 0.0;
 
 
                 // Start simulation
@@ -299,6 +308,7 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
 
                     containerCPU = containers.get(containerCount)[0];
                     containerMem = containers.get(containerCount)[1];
+                    containerOS = containers.get(containerCount)[2].intValue();
 
 
                     Integer choosedVM = null;
@@ -308,7 +318,7 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
 
 
                     // We first try to choose an existing VM
-                    choosedVM = VMSelection(vmResourceList, containerCPU, containerMem);
+                    choosedVM = VMSelection(vmResourceList, containerCPU, containerMem, containerOS);
 
                     // If there is no existing VM, we try to create a new one
                     if (choosedVM == null) {
@@ -321,13 +331,15 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
                         // Subtract the container resources from the VM
                         vmResourceList.add(new Double[]{
                                 vmTypeList.get(choosedVM)[0] - containerCPU - vmTypeList.get(choosedVM)[0] * VMCPUOverheadRate,
-                                vmTypeList.get(choosedVM)[1] - containerMem - VMMemOverhead
+                                vmTypeList.get(choosedVM)[1] - containerMem - VMMemOverhead,
+                                new Double(containerOS)
                         });
 
                         // Whenever we create a new VM, map its index in the VMResourceList to its type for future purpose
                         VMIndexTypeMapping.put(vmResourceList.size(), choosedVM);
 
                         // After creating a VM, we will choose a PM to allocate
+                        // We only care about the size of VM
                         Integer choosedPM = VMAllocation(pmResourceList,
                                 vmTypeList.get(choosedVM)[0],
                                 vmTypeList.get(choosedVM)[1]);
@@ -336,12 +348,14 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
                         if (choosedPM == null) {
 
                             // Add the VM to the PM
+                            // We don't need to consider the overhead here.
                             pmResourceList.add(new Double[]{
                                     PMCPU - vmTypeList.get(choosedVM)[0],
                                     PMMEM - vmTypeList.get(choosedVM)[1]
                             });
 
                             // Add the Actual usage to the PM
+                            // Here, we must consider the overhead
                             pmActualUsageList.add(new Double[]{
                                     PMCPU - containerCPU - vmTypeList.get(choosedVM)[0] * VMCPUOverheadRate,
                                     PMMEM - containerMem - VMMemOverhead
@@ -351,7 +365,7 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
                             VMPMMapping.put(vmResourceList.size() - 1, pmResourceList.size() - 1);
 
 
-                            // Else allocate to an existing PM
+                            // If there is an existing PM, we allocate it to an existing PM
                         } else {
 
                             currentPMCPUremain = pmResourceList.get(choosedPM)[0] - vmTypeList.get(choosedVM)[0];
@@ -376,7 +390,7 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
                             // Map the VM to the PM
                             VMPMMapping.put(vmResourceList.size() - 1, choosedPM);
 
-                        } // End else
+                        } // End of allocating a VM to an existing PM
 
                         // Choosed a VM, now we can allocate the container
                         // We need to update the actual usage of PM
@@ -385,7 +399,8 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
                         // update the VM resources
                         vmResourceList.set(choosedVM, new Double[]{
                                 vmResourceList.get(choosedVM)[0] - containerCPU,
-                                vmResourceList.get(choosedVM)[1] - containerMem
+                                vmResourceList.get(choosedVM)[1] - containerMem,
+                                new Double(containerOS)
                         });
 
                         // Find the pmIndex in the mapping
@@ -400,23 +415,18 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
                     } // End Else
 
 
-                    //for every 20 containers, we evaluate the current energy consumption
-                    if(containerCount > 0 && containerCount % 20 == 0) {
-                        Double en = energyCalculation(pmActualUsageList);
-                        stepwiseEnergy.add(en);
-                    }
+                    // After each allocation of container, we evaluate the energy in the datacenter
+                    // And add up the energy consumption to calculate the area under the curve
+                    double increment = energyCalculation(pmActualUsageList);
+                    Energy += increment;
+//                    System.out.println("increment = " + increment);
 
 
                 } // End one testCase
 
-                // Now, it is time to calculate the energy consumption, how excited!
-                Double Energy = 0.0;
-                for(int i = 0; i < stepwiseEnergy.size(); i++){
-                    Energy += stepwiseEnergy.get(i);
-                }
-
                 // calculate the average increase of allocating a container for a taskCase,
                 // We want to minimize this value
+//                System.out.println("Energy / containers.size() = " + Energy / containers.size());
                 resultList.add(Energy / containers.size());
             } // End all testCases
 
@@ -446,7 +456,7 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
     private Double energyCalculation(ArrayList<Double[]> pmActualUsageList){
         Double energy = 0.0;
         for(int i = 0; i < pmActualUsageList.size(); i++){
-            energy += pmActualUsageList.get(i)[0] * PMENERGY * (1 - k) + k * PMENERGY;
+            energy += ((PMCPU - pmActualUsageList.get(i)[0]) / PMCPU) * PMENERGY * (1 - k) + k * PMENERGY;
         }
         return energy;
     }
@@ -456,7 +466,8 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
 
         for(int i = start; i <= end; ++i){
             String path = testCasePath + i + ".csv";
-            inputX.add(readFromFile(path));
+            String pathOS = osPath + i + ".csv";
+            inputX.add(readFromFile(path, pathOS));
         }
 
     }
@@ -477,20 +488,39 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
         }
     }
 
-
-
-    // Read two column from the testCase file
-    public ArrayList<Double[]> readFromFile(String path){
-        ArrayList<Double[]> data = new ArrayList<Double[]>();
+    public void readOSPro(){
         try {
-            Reader reader = Files.newBufferedReader(Paths.get(path));
+            Reader reader = Files.newBufferedReader(Paths.get(osProPath));
             CSVReader csvReader = new CSVReader(reader);
             String[] nextRecord;
             while((nextRecord = csvReader.readNext()) != null){
+                Double pro;
+                pro = Double.parseDouble(nextRecord[0]);
+                OSPro.add(pro);
+            }
+        } catch (IOException e1){
+            e1.printStackTrace();
+        }
+    }
+
+
+
+    // Read two column from the testCase file
+    public ArrayList<Double[]> readFromFile(String path, String osPath){
+        ArrayList<Double[]> data = new ArrayList<Double[]>();
+        try {
+            Reader reader = Files.newBufferedReader(Paths.get(path));
+            Reader readerOS = Files.newBufferedReader(Paths.get(osPath));
+            CSVReader csvReader = new CSVReader(reader);
+            CSVReader csvReaderOS = new CSVReader(readerOS);
+            String[] nextRecord;
+            String[] nextRecordOS;
+            while((nextRecord = csvReader.readNext()) != null && (nextRecordOS = csvReaderOS.readNext()) != null){
                 // [0] is for cpu, [1] is for mem
-                Double[] container = new Double[2];
+                Double[] container = new Double[3];
                 container[0] = Double.parseDouble(nextRecord[0]);
                 container[1] = Double.parseDouble(nextRecord[1]);
+                container[2] = Double.parseDouble(nextRecordOS[0]);
                 data.add(container);
             }
         } catch (IOException e1){
