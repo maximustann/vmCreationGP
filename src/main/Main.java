@@ -13,7 +13,8 @@ public class Main {
                 Evolve.A_FILE, "src/params/VMCreationProblem.params",
                 "-p", ("stat.file=$" + pathToFiles + "out.stat"),
                 "-p", ("jobs=" + numberOfRuns),
-                "-p", ("gp.tree.print-style=latex")
+//                "-p", ("gp.tree.print-style=latex")
+                "-p", ("gp.tree.print-style=c")
         };
         Evolve.main(runConfig);
     }

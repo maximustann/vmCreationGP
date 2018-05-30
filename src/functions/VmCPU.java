@@ -22,6 +22,6 @@ public class VmCPU extends GPNode {
         DoubleData rd = (DoubleData)(input);
 
         VMCreationProblem p = (VMCreationProblem) problem;
-        rd.x = p.currentVMCPUCapacity;
+        rd.x = p.normalizedVMCPUCapcity;
     }
 }

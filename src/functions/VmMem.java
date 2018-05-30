@@ -22,6 +22,6 @@ public class VmMem extends GPNode{
         DoubleData rd = (DoubleData)(input);
 
         VMCreationProblem p = (VMCreationProblem) problem;
-        rd.x = p.currentVMMemCapacity;
+        rd.x = p.normalizedVMMemCapcity;
     }
 }

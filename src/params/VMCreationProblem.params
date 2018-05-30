@@ -17,7 +17,7 @@ VMMemOverhead       = 300
 k                   = 0.7
 
 readFileStartFrom   = 0
-readFileEnd         = 99
+readFileEnd         = 9
 testCasePath        = src/data/containerData/container200/testCase
 osPath              = src/data/OSData/OS3Container200/testCase
 vmConfigPath        = src/data/VMData/VMConfig_small.csv
@@ -27,7 +27,7 @@ osProPath           = src/data/OSPro/OS3/probability.csv
 
 
 # We have nine functions in the function set. They are:
-gp.fs.0.size = 10
+gp.fs.0.size = 8
 gp.fs.0.func.0 = functions.Add
 gp.fs.0.func.0.nc = nc2
 gp.fs.0.func.1 = functions.Mul
@@ -36,20 +36,28 @@ gp.fs.0.func.2 = functions.Sub
 gp.fs.0.func.2.nc = nc2
 gp.fs.0.func.3 = functions.Div
 gp.fs.0.func.3.nc = nc2
-gp.fs.0.func.4 = functions.Lt
-gp.fs.0.func.4.nc = nc2
-gp.fs.0.func.5 = functions.CoCPU
+gp.fs.0.func.4 = functions.CoCPU
+gp.fs.0.func.4.nc = nc0
+gp.fs.0.func.5 = functions.CoMem
 gp.fs.0.func.5.nc = nc0
-gp.fs.0.func.6 = functions.CoMem
+gp.fs.0.func.6 = functions.VmCPU
 gp.fs.0.func.6.nc = nc0
-gp.fs.0.func.7 = functions.VmCPU
+gp.fs.0.func.7 = functions.VmMem
 gp.fs.0.func.7.nc = nc0
-gp.fs.0.func.8 = functions.VmMem
-gp.fs.0.func.8.nc = nc0
-gp.fs.0.func.9 = functions.CoOSPro
-gp.fs.0.func.9.nc = nc0
+#gp.fs.0.func.7 = functions.COS
+#gp.fs.0.func.7.nc = nc1
+#gp.fs.0.func.7 = functions.CoOSPro
+#gp.fs.0.func.7.nc = nc0
+#gp.fs.0.func.7 = functions.Abs
+#gp.fs.0.func.7.nc = nc1
+#gp.fs.0.func.7 = functions.Square
+#gp.fs.0.func.7.nc = nc1
+#gp.fs.0.func.7 = functions.MyERC
+#gp.fs.0.func.7.nc = nc0
+#gp.fs.0.func.7 = functions.If
+#gp.fs.0.func.7.nc = nc3
 
-pop.subpop.0.size = 100
+pop.subpop.0.size = 512
 
 # my selection choice
 # gp.koza.xover.source.0 = ec.select.FitProportionateSelection
@@ -76,9 +84,9 @@ gp.koza.half.max-depth = 7
 gp.koza.grow.min-depth = 1
 gp.koza.grow.max-depth = 7
 
-generations = 500
+generations = 100
 
-select.tournament.size = 3
+select.tournament.size = 7
 
 eval.problem = main.VMCreationProblem
 eval.problem.data = main.DoubleData

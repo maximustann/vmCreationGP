@@ -22,6 +22,6 @@ public class CoCPU extends GPNode {
         DoubleData rd = (DoubleData)(input);
 
         VMCreationProblem p = (VMCreationProblem) problem;
-        rd.x = p.containerCPU;
+        rd.x = p.normalizedContainerCPU;
     }
 }

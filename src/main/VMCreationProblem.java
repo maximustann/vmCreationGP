@@ -48,6 +48,12 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
     public double containerOSPro;
 
 
+    public double normalizedContainerCPU;
+    public double normalizedContaieerMem;
+    public double normalizedVMCPUCapcity;
+    public double normalizedVMMemCapcity;
+
+
     public double currentPMCPUremain;
     public double currentPMMemremain;
 
@@ -110,10 +116,27 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
     }
 
 
-    private Integer VMCreation(
-                            final EvolutionState state,
-                            final Individual ind,
-                            final int threadnum){
+    /**
+     * @return the largest VM's index in vmTypeList
+     */
+    private Integer LargestCreatioin(){
+        Integer choosedVM = null;
+        choosedVM = vmTypeList.size() - 1;
+        return choosedVM;
+    }
+
+    /**
+     * Use GP to evolve a heuristic to choose different size of VM
+     * @param state
+     * @param ind
+     * @param threadnum
+     * @return
+     */
+    private Integer EvolveCreationMethod(
+                                final EvolutionState state,
+                                final Individual ind,
+                                final int threadnum){
+
         Integer choosedVM = null;
         double vmScore = 0;
         DoubleData input = (DoubleData) (this.input);
@@ -138,6 +161,16 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
             }
 
 
+            // Normalization according to PM's size
+            normalizedContainerCPU = containerCPU / PMCPU;
+            normalizedContaieerMem = containerMem / PMMEM;
+            normalizedVMCPUCapcity = currentVMCPUCapacity / PMCPU;
+            normalizedVMMemCapcity = currentVMMemCapacity / PMMEM;
+
+
+
+
+
             // Evaluate the GP rule
             ((GPIndividual) ind).trees[0].child.eval(
                     state, threadnum, input, stack, (GPIndividual) ind, this);
@@ -149,6 +182,46 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
             } // end if
         }
         return choosedVM;
+
+    }
+
+
+    private Integer VMCreation(
+                            final EvolutionState state,
+                            final Individual ind,
+                            final int threadnum){
+
+        Integer choosedVM = null;
+        choosedVM = LargestCreatioin();
+//        choosedVM = EvolveCreationMethod(state, ind, threadnum);
+        return choosedVM;
+    }
+
+
+
+    private Double EvolveSelectionMethod(
+            final EvolutionState state,
+            final Individual ind,
+            final int threadnum,
+            double vmCPUremain,
+            double vmMEMremain,
+            double vmCPUCapacity,
+            double vmMemCapcacity){
+
+        DoubleData input = (DoubleData) (this.input);
+
+        // The resource is normalized by the PM's capacity.
+        normalizedVMCPUCapcity = vmCPUremain / PMCPU;
+        normalizedVMMemCapcity = vmMEMremain / PMMEM;
+        normalizedContainerCPU = containerCPU / PMCPU;
+        normalizedContaieerMem = containerMem / PMMEM;
+
+        // Evaluate the GP rule
+        ((GPIndividual) ind).trees[0].child.eval(
+                state, threadnum, input, stack, (GPIndividual) ind, this);
+
+
+        return input.x;
     }
 
 
@@ -159,7 +232,14 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
      * @param containerMem The container required Memory
      * @return The index of the VM in the vmReseourceList
      */
-    private Integer VMSelection(ArrayList<Double[]> vmResourceList, Double containerCPU, Double containerMem, int containerOS){
+    private Integer VMSelection(
+                            final EvolutionState state,
+                            final Individual ind,
+                            final int  threadnum,
+                            ArrayList<Double[]> vmResourceList,
+                            Double containerCPU,
+                            Double containerMem,
+                            int containerOS){
         Integer choosedVM = null;
         Double BestScore = null;
 
@@ -180,14 +260,25 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
                 // Currently we hard-code BestFit inside the VM selection method
                 // Notice that, the selection of VM does not take consideration of OS. We have filtered them out.
                 // @Warning we might change it to GPHH later
-                Double vmScore = BestFit(
-                                        vmCPUremain,
-                                        vmMemremain,
-                                        containerCPU,
-                                        containerMem,
-                                        vmResourceList.get(vmCount)[0],                 //
-                                        vmResourceList.get(vmCount)[1]);
+//                Double vmScore = BestFit(
+//                                        vmCPUremain,
+//                                        vmMemremain,
+//                                        containerCPU,
+//                                        containerMem,
+//                                        vmResourceList.get(vmCount)[0],
+//                                        vmResourceList.get(vmCount)[1]);
 
+                Double vmScore = EvolveSelectionMethod(
+                                                state,
+                                                ind,
+                                                threadnum,
+                                                vmCPUremain,
+                                                vmMemremain,
+                                                vmResourceList.get(vmCount)[0], vmResourceList.get(vmCount)[1]);
+                // Penalize if the vmScore is negative
+                if(vmScore < 0) vmScore = 1000.0;
+
+                // Core of BestFit, score the smaller the better
                 if (choosedVM == null || vmScore < BestScore) {
                     choosedVM = vmCount;
                     BestScore = vmScore;
@@ -250,6 +341,7 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
             // If the remaining resource is enough for the container
             if (pmCPUremain > VMCPUCapacity && pmMemremain > VMMemCapacity) {
                 // We also hard-coded the Best Fit for choosing a PM using the remaining resources of PMs
+                // This is acutally Sub Rule
                 Double pmScore = BestFit(
                         pmCPUremain,
                         pmMemremain,
@@ -257,7 +349,7 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
                         VMMemCapacity,
                         PMCPU,PMMEM);
 
-                // First time choose
+                // BestFit core, score the smaller the better
                 if (choosedPM == null || pmScore < BestScore) {
                     choosedPM = pmCount;
                     BestScore = pmScore;
@@ -318,7 +410,14 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
 
 
                     // We first try to choose an existing VM
-                    choosedVM = VMSelection(vmResourceList, containerCPU, containerMem, containerOS);
+                    choosedVM = VMSelection(
+                            state,
+                            ind,
+                            threadnum,
+                            vmResourceList,
+                            containerCPU,
+                            containerMem,
+                            containerOS);
 
                     // If there is no existing VM, we try to create a new one
                     if (choosedVM == null) {
@@ -437,10 +536,10 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
                 aveFit += resultList.get(i);
             }
             aveFit /= resultList.size();
-            System.out.println("aveFit = " + aveFit);
+//            System.out.println("aveFit = " + aveFit);
 
             f.setStandardizedFitness(state, aveFit);
-//            f.hits = (int) binList.size();
+//            f.hits =
 //
 //             set the evaluation state to true
             ind.evaluated = true;
