@@ -22,6 +22,6 @@ public class CoMem extends GPNode {
         DoubleData rd = (DoubleData)(input);
 
         VMCreationProblem p = (VMCreationProblem) problem;
-        rd.x = p.normalizedContaieerMem;
+        rd.x = p.normalizedContainerMem;
     }
 }

@@ -7,27 +7,32 @@ gp.fs.0 = ec.gp.GPFunctionSet
 # We'll call the function set "f0"
 gp.fs.0.name = f0
 
+#breed.elite.0 = 10
+
 
 # Problem specific parameters
-PMCPU               = 13200
-PMMEM               = 16000
-PMENERGY            = 540
+# PMCPU               = 13200
+# PMMEM               = 16000
+# PMENERGY            = 540
+
+PMCPU               = 3300
+PMMEM               = 4000
+PMENERGY            = 135
 VMCPUOverheadRate   = 0.1
 VMMemOverhead       = 300
 k                   = 0.7
 
 readFileStartFrom   = 0
-readFileEnd         = 9
-testCasePath        = src/data/containerData/container200/testCase
-osPath              = src/data/OSData/OS3Container200/testCase
-vmConfigPath        = src/data/VMData/VMConfig_small.csv
-osProPath           = src/data/OSPro/OS3/probability.csv
-
-
-
+readFileEnd         = 50
+testCasePath        = src/data/containerData/container200_REALWORLD_SMALL/testCase
+osPath              = src/data/OSData/OS1Container200/testCase
+vmConfigPath        = src/data/VMData/VMConfig_xSmall.csv
+osProPath           = src/data/OSPro/OS1/probability.csv
+benchmarkPath       = src/data/benchmark/realworld/subEnergy.csv
+initEnvPath         = src/data/InitEnv/OS1/Container200_REALWORLD_SMALL/
 
 # We have nine functions in the function set. They are:
-gp.fs.0.size = 8
+gp.fs.0.size = 9
 gp.fs.0.func.0 = functions.Add
 gp.fs.0.func.0.nc = nc2
 gp.fs.0.func.1 = functions.Mul
@@ -40,24 +45,56 @@ gp.fs.0.func.4 = functions.CoCPU
 gp.fs.0.func.4.nc = nc0
 gp.fs.0.func.5 = functions.CoMem
 gp.fs.0.func.5.nc = nc0
-gp.fs.0.func.6 = functions.VmCPU
+gp.fs.0.func.6 = functions.LeftVmCPU
 gp.fs.0.func.6.nc = nc0
-gp.fs.0.func.7 = functions.VmMem
+gp.fs.0.func.7 = functions.LeftVmMem
 gp.fs.0.func.7.nc = nc0
-#gp.fs.0.func.7 = functions.COS
-#gp.fs.0.func.7.nc = nc1
-#gp.fs.0.func.7 = functions.CoOSPro
+gp.fs.0.func.8 = functions.LeftVmBalance
+gp.fs.0.func.8.nc = nc0
+#gp.fs.0.func.9 = functions.CoCPUMedian
+#gp.fs.0.func.9.nc = nc0
+#gp.fs.0.func.10 = functions.CoMemMedian
+#gp.fs.0.func.10.nc = nc0
+#gp.fs.0.func.11 = functions.CoMaxCPU
+#gp.fs.0.func.11.nc = nc0
+#gp.fs.0.func.12 = functions.CoMaxMem
+#gp.fs.0.func.12.nc = nc0
+#gp.fs.0.func.13 = functions.CoMinCPU
+#gp.fs.0.func.13.nc = nc0
+#gp.fs.0.func.14 = functions.CoMinMem
+#gp.fs.0.func.14.nc = nc0
+
+#gp.fs.0.func.9 = functions.CoCPUMode
+#gp.fs.0.func.9.nc = nc0
+#gp.fs.0.func.10 = functions.CoMemMode
+#gp.fs.0.func.10.nc = nc0
+#gp.fs.0.func.6 = functions.VmCPU
+#gp.fs.0.func.6.nc = nc0
+#gp.fs.0.func.7 = functions.VmMem
 #gp.fs.0.func.7.nc = nc0
-#gp.fs.0.func.7 = functions.Abs
-#gp.fs.0.func.7.nc = nc1
+#gp.fs.0.func.8 = functions.VmBalance
+#gp.fs.0.func.8.nc = nc0
+#gp.fs.0.func.5 = functions.CoBalance
+#gp.fs.0.func.5.nc = nc0
+
+#gp.fs.0.func.7 = functions.VmCPUOverhead
+#gp.fs.0.func.7.nc = nc0
+#gp.fs.0.func.8 = functions.CoOSPro
+#gp.fs.0.func.8.nc = nc0
+#gp.fs.0.func.8 = functions.Abs
+#gp.fs.0.func.8.nc = nc1
 #gp.fs.0.func.7 = functions.Square
 #gp.fs.0.func.7.nc = nc1
-#gp.fs.0.func.7 = functions.MyERC
-#gp.fs.0.func.7.nc = nc0
-#gp.fs.0.func.7 = functions.If
-#gp.fs.0.func.7.nc = nc3
+#gp.fs.0.func.8 = functions.MyERC
+#gp.fs.0.func.8.nc = nc0
+#gp.fs.0.func.11 = functions.If
+#gp.fs.0.func.11.nc = nc3
 
-pop.subpop.0.size = 512
+pop.subpop.0.size = 1024
+
+
+# my own GPIndividual
+pop.subpop.0.species.ind = main.MYGPIndividual
 
 # my selection choice
 # gp.koza.xover.source.0 = ec.select.FitProportionateSelection
@@ -73,16 +110,24 @@ breed.reproduce.source.0 = ec.select.TournamentSelection
 # mutation maxdepth
 gp.koza.mutate.maxdepth = 7
 
+pop.subpop.0.species.pipe.num-sources = 3
+pop.subpop.0.species.pipe.source.0 = ec.gp.koza.CrossoverPipeline
+pop.subpop.0.species.pipe.source.0.prob = 0.8
+pop.subpop.0.species.pipe.source.1 = ec.breed.ReproductionPipeline
+pop.subpop.0.species.pipe.source.1.prob = 0.1
+pop.subpop.0.species.pipe.source.2 = ec.gp.koza.MutationPipeline
+pop.subpop.0.species.pipe.source.2.prob = 0.1
+
 # cross maxdepth = 7
 gp.koza.xover.maxdepth = 7
 
-# maximum tree depth
-gp.koza.half.max-depth = 7
+#
+gp.koza.half.max-depth = 2
 
 # unless he overrided them locally.
 # I am not sure about these two parameters
-gp.koza.grow.min-depth = 1
-gp.koza.grow.max-depth = 7
+gp.koza.grow.min-depth = 5
+gp.koza.grow.max-depth = 5
 
 generations = 100
 
@@ -91,6 +136,17 @@ select.tournament.size = 7
 eval.problem = main.VMCreationProblem
 eval.problem.data = main.DoubleData
 
+
+# full statistics
+#stat = ec.gp.koza.KozaShortStatistics
+#stat.child.0.do-depth = true
+#stat.child.0.do-size = true
+stat.num-children = 1
+stat.child.0 = ec.gp.koza.KozaShortStatistics
+stat.child.0.do-depth = true
+stat.child.0.do-size = true
+stat.child.0.file = /local/scratch/tanboxi/VMCreationGP/out2.stat
+
 # output statistics to the file
 # the run was started in
-stat.file                   $out.stat
+#stat.file                   $out.stat

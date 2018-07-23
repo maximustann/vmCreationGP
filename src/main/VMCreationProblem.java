@@ -13,6 +13,8 @@ import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 
 public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
@@ -26,6 +28,8 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
     private String osPath;
     private String vmConfigPath;
     private String osProPath;
+    private String benchmarkPath;
+    private String initEnvPath;
 
 
     // A list of containers
@@ -37,6 +41,22 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
     // An array of OS probability
     public ArrayList<Double> OSPro = new ArrayList<Double>();
 
+    // An array of benchmark accumulated energy
+    public ArrayList<Double> benchmark = new ArrayList<Double>();
+
+
+    // A List for collecting CPU requirement
+    public ArrayList<Double> cpuReq = new ArrayList<>();
+
+    // A List for collecting MEM requirement
+    public ArrayList<Double> memReq = new ArrayList<>();
+
+
+    // Initialization data
+    ArrayList <ArrayList> initPM;
+    ArrayList <ArrayList> initVM;
+    ArrayList <ArrayList> initOS;
+    ArrayList <ArrayList> initContainer;
 
 
     public static double VMCPUOverheadRate;
@@ -47,9 +67,40 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
     public int containerOS;
     public double containerOSPro;
 
+    // cpu and mem mode
+    public int interval;
+    public double cpuMode;
+    public double memMode;
+    public Double[] cpuBounds;
+    public Double[] memBounds;
+    public int[] cpuFreq;
+    public int[] memFreq;
+
+    // cpu and mem median
+    public double CoCpuMedian = 0;
+    public double CoMemMedian = 0;
+
+    // normalized cpu and mem median
+    public double normalizedCoCpuMedian = 0;
+    public double normalizedCoMemMedian = 0;
+
+    // maximum and minimum of cpu and memory
+    public double maxCpu = 0;
+    public double minCpu = -1;
+
+    public double maxMem = 0;
+    public double minMem = -1;
+
+    // normalized maximum and minimum of cpu and memory
+    public double normalizedMaxCpu = 0;
+    public double normalizedMinCpu = -1;
+
+    public double normalizedMaxMem = 0;
+    public double normalizedMinMem = -1;
+
 
     public double normalizedContainerCPU;
-    public double normalizedContaieerMem;
+    public double normalizedContainerMem;
     public double normalizedVMCPUCapcity;
     public double normalizedVMMemCapcity;
 
@@ -59,6 +110,8 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
 
     public double currentVMCPUCapacity;
     public double currentVMMemCapacity;
+
+    public double normalizedVMCPUOverhead;
 
 //    public double currentPMCPUusage;
 //    public double currentPMMemusage;
@@ -90,6 +143,8 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
         Parameter osPathP = new Parameter("osPath");
         Parameter vmConfigPathP = new Parameter("vmConfigPath");
         Parameter osProP = new Parameter("osProPath");
+        Parameter benchPath = new Parameter("benchmarkPath");
+        Parameter envPath = new Parameter("initEnvPath");
 
 
         PMCPU = state.parameters.getDouble(pmCPUP, null);
@@ -106,14 +161,51 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
         osPath = state.parameters.getString(osPathP, null);
         vmConfigPath = state.parameters.getString(vmConfigPathP, null);
         osProPath = state.parameters.getString(osProP, null);
+        benchmarkPath = state.parameters.getString(benchPath, null);
+        initEnvPath =  state.parameters.getString(envPath, null);
 
 
-
-        readFromFiles(start, end);
+        readEnvData();
+//        readBenchmark();
+        readFromFiles(start, end - 1);
         readVMConfig();
         readOSPro();
+        initialMode();
 //        InputStream item = state.parameters.getResource(base.push(P_FILE), null);
     }
+
+    private void readEnvData(){
+        ReadConfigures readEnvConfig = new ReadConfigures();
+
+        initPM = readEnvConfig.testCases(initEnvPath, "pm", start, end);
+        initVM = readEnvConfig.testCases(initEnvPath, "vm", start, end);
+        initOS = readEnvConfig.testCases(initEnvPath, "os", start, end);
+        initContainer = readEnvConfig.testCases(initEnvPath, "container", start, end);
+
+
+//        System.out.println("initPM.size() = " + initPM.size());
+//        for(int i = 0; i < initPM.size(); i++){
+//            ArrayList<Double[]> pmlist = initPM.get(i);
+//            System.out.println("pmlist.size() = " + pmlist.size());
+//            for(int j = 0; j < pmlist.size(); j++){
+//                Double[] vms = pmlist.get(j);
+//                System.out.println("vms.length = " + vms.length);
+//            }
+//        }
+
+
+//        for(int i = 0; i < initVM.size(); i++){
+//            ArrayList<Double[]> conInvm = initVM.get(i);
+//            for(int j = 0; j < conInvm.size(); j++){
+//                Double[] containers = conInvm.get(j);
+//                System.out.println("containers.length() = " + containers.length);
+//            }
+//        }
+
+
+    }
+
+
 
 
     /**
@@ -150,7 +242,7 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
 
 
             // Calculate the resource that one container needed
-            double cpuNeeded = containerCPU + VMCPUOverheadRate * vmTypeList.get(vmTypeCount)[0];
+            double cpuNeeded = containerCPU + VMCPUOverheadRate * currentVMCPUCapacity;
             double memNeeded = containerMem + VMMemOverhead;
 
             // If the vm does not have enough resources, just skip
@@ -163,10 +255,10 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
 
             // Normalization according to PM's size
             normalizedContainerCPU = containerCPU / PMCPU;
-            normalizedContaieerMem = containerMem / PMMEM;
+            normalizedContainerMem = containerMem / PMMEM;
             normalizedVMCPUCapcity = currentVMCPUCapacity / PMCPU;
             normalizedVMMemCapcity = currentVMMemCapacity / PMMEM;
-
+            normalizedVMCPUOverhead = currentVMCPUCapacity * VMCPUOverheadRate / PMCPU;
 
 
 
@@ -214,7 +306,8 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
         normalizedVMCPUCapcity = vmCPUremain / PMCPU;
         normalizedVMMemCapcity = vmMEMremain / PMMEM;
         normalizedContainerCPU = containerCPU / PMCPU;
-        normalizedContaieerMem = containerMem / PMMEM;
+        normalizedContainerMem = containerMem / PMMEM;
+        normalizedVMCPUOverhead = vmCPUCapacity * VMCPUOverheadRate / PMCPU;
 
         // Evaluate the GP rule
         ((GPIndividual) ind).trees[0].child.eval(
@@ -276,10 +369,10 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
                                                 vmMemremain,
                                                 vmResourceList.get(vmCount)[0], vmResourceList.get(vmCount)[1]);
                 // Penalize if the vmScore is negative
-                if(vmScore < 0) vmScore = 1000.0;
+//                if(vmScore < 0) vmScore = 1000.0;
 
-                // Core of BestFit, score the smaller the better
-                if (choosedVM == null || vmScore < BestScore) {
+                // Core of BestFit, score the bigger the better
+                if (choosedVM == null || vmScore > BestScore) {
                     choosedVM = vmCount;
                     BestScore = vmScore;
                 }
@@ -361,6 +454,342 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
     }
 
     /**
+     * Read benchmark dataset from path
+     */
+    private void readBenchmark(){
+        try {
+            Reader reader = Files.newBufferedReader(Paths.get(benchmarkPath));
+            CSVReader csvReader = new CSVReader(reader);
+            String[] nextRecord;
+            while((nextRecord = csvReader.readNext()) != null){
+                Double accEng = Double.parseDouble(nextRecord[0]);
+                benchmark.add(accEng);
+            }
+        } catch (IOException e1){
+            e1.printStackTrace();
+        }
+    }
+
+    private void initializeDataCenter(int testCase,
+                                      ArrayList<Double[]> pmResourceList,
+                                      ArrayList<Double[]> pmActualUsageList,
+                                      ArrayList<Double[]> vmResourceList,
+                                      HashMap<Integer, Integer> VMPMMapping,
+                                      HashMap<Integer, Integer> VMIndexTypeMapping){
+
+        ArrayList<Double[]> initPmList = initPM.get(testCase);
+        ArrayList<Double[]> initVmList = initVM.get(testCase);
+        ArrayList<Double[]> containerList = initContainer.get(testCase);
+        ArrayList<Double[]> osList = initOS.get(testCase);
+//        System.out.println("osList.size() = " + osList.size());
+
+
+//        System.out.println("testCase = " + testCase);
+        int globalVMCounter = 0;
+        // for each PM
+//        System.out.println("initPmList.size() = " + initPmList.size());
+        for(int i = 0; i < initPmList.size(); i++){
+
+            // Get the VMs of this PM
+            Double[] vms = initPmList.get(i);
+//            System.out.println("vms.length = " + vms.length);
+
+            // Create a new PM
+            pmResourceList.add(new Double[]{
+                    PMCPU,
+                    PMMEM });
+
+            pmActualUsageList.add(new Double[]{
+                    PMCPU,
+                    PMMEM
+            });
+
+            // for this each VM in this PM
+            for(int vmCounter = 0; vmCounter < vms.length; vmCounter++){
+
+                // Get the type of this VM
+                int vmType = vms[vmCounter].intValue() - 1;
+//                System.out.println("vmType = " + vmType);
+//                System.out.println("vmResourceList.size() = " + vmResourceList.size());
+
+//                System.out.println("osList.size() = " + osList.size());
+
+                // Get the OS type
+                Double[] os = osList.get(vmCounter + globalVMCounter);
+//                System.out.println("os = " + os[0]);
+
+                // Create this VM
+                vmResourceList.add(new Double[]{
+                        vmTypeList.get(vmType)[0] - vmTypeList.get(vmType)[0] * VMCPUOverheadRate,
+                        vmTypeList.get(vmType)[1] - VMMemOverhead,
+                        new Double(os[0])
+                });
+
+
+                // get the containers allocated on this VM
+                Double[] containers = initVmList.get(vmCounter + globalVMCounter);
+//                System.out.println("containers.length = " + containers.length);
+
+                // Allocate the VM to this PM
+                int pmIndex = pmResourceList.size() - 1;
+                pmResourceList.set(pmIndex, new Double[]{
+                        PMCPU - vmTypeList.get(vmType)[0],
+                        PMMEM - vmTypeList.get(vmType)[1]
+                });
+//                System.out.println("pmResourceList.size() = " + pmResourceList.size());
+
+                // Add the Actual usage to the PM
+                // Here, we must consider the overhead
+                pmActualUsageList.set(pmIndex, new Double[]{
+                        PMCPU - vmTypeList.get(vmType)[0] * VMCPUOverheadRate,
+                        PMMEM - VMMemOverhead
+                });
+
+                // Map the VM to the PM
+
+                VMPMMapping.put(vmCounter + globalVMCounter, pmIndex);
+
+                // for each container
+                for(int conContainer = containers[0].intValue() - 1;
+                    conContainer < containers[containers.length - 1].intValue();
+                    ++conContainer){
+//                    System.out.println("conContainer = " + conContainer);
+                    // Get the container's cpu and memory
+                    Double[] cpuMem = containerList.get(conContainer);
+
+                    // Add cpu and mem to the collection list
+//                    cpuReq.add(cpuMem[0]);
+//                    memReq.add(cpuMem[1]);
+
+
+                    //Create this container
+//                    Container container = new Container(cpuMem[0], cpuMem[1], os[0].intValue(), conContainer);
+                    // get the lefted resources of this VM
+                    int index = vmResourceList.size() - 1;
+//                    System.out.println("index = " + index);
+                    Double[] vmCPUMEM = vmResourceList.get(index);
+//                    System.out.println("vmCPUMEM[0] = " + vmCPUMEM[0]);
+//                    System.out.println("vmCPUMEM[1] = " + vmCPUMEM[1]);
+
+                    // update the vm
+                    vmResourceList.set(index, new Double[] {
+                            vmCPUMEM[0] - cpuMem[0],
+                            vmCPUMEM[1] - cpuMem[1],
+                            new Double(os[0])
+                    });
+
+                    // Whenever we create a new VM, map its index in the VMResourceList to its type for future purpose
+                    VMIndexTypeMapping.put(vmResourceList.size(), vmType);
+
+                    // Add the Actual usage to the PM
+                    // Here, we must consider the overhead
+//                    int pmIndex = pmActualUsageList.size() - 1;
+                    Double[] pmCPUMEM = pmActualUsageList.get(index);
+
+                    // update the pm
+                    pmActualUsageList.set(pmIndex, new Double[]{
+                            pmCPUMEM[0] - cpuMem[0],
+                            pmCPUMEM[1] - cpuMem[1]
+                    });
+
+
+//                    vm.addContainer(container);
+                } // Finish allocate containers to VMs
+
+
+
+                // add this vm to the data center vm list
+//                this.vmList.add(vm);
+
+                // We map VM ID and its index in the vmList
+//                VMIDtoListIndex.put(vm.getID(), this.vmList.size() - 1);
+
+            } // End  of each VM
+            // we must update the globalVMCounter
+            globalVMCounter += vms.length;
+
+            // add this pm to the data center pm list
+//            this.pmList.add(pm);
+//            PMIDtoListIndex.put(pm.getID(), this.pmList.size() - 1);
+        } // End of each PM
+
+        //calculate Energy consumption, not acculated...
+//        updateAccumulatedEnergy();
+
+        // save the current energy consumption
+//        monitor.addEnergy(calEnergy());
+
+
+//        for(int i = 0; i < pmActualUsageList.size(); i++){
+//            System.out.print("pm " + i + ": ");
+//            Double[] cpuMem = pmActualUsageList.get(i);
+//            System.out.println("cpu_unused = " + cpuMem[0] + ", mem_unused = " + cpuMem[1]);
+//        }
+
+
+
+        double energy = energyCalculation(pmActualUsageList);
+//        System.out.println("Energy After initialiazation = " + energy);
+    }
+
+
+    private void initialMode(){
+
+        // define intervals
+        interval = 20;
+
+        // find the maximum and minimum value of CPU and memory
+        Double maxCpu = PMCPU;
+        Double minCpu = 0.0;
+
+        Double maxMem = PMMEM;
+        Double minMem = 0.0;
+
+        cpuBounds = new Double[interval + 1];
+        memBounds = new Double[interval + 1];
+
+        Double cpuIncrement = (maxCpu - minCpu) / interval;
+        Double memIncrement = (maxMem - minMem) / interval;
+
+        // store the boundaries of interval in the arrays
+        cpuBounds[0] = minCpu;
+        cpuBounds[interval] = maxCpu;
+        memBounds[0] = minMem;
+        memBounds[interval] = maxMem;
+
+        for(int i = 1; i < interval; ++i){
+            cpuBounds[i] = cpuBounds[i - 1] + cpuIncrement;
+            memBounds[i] = memBounds[i - 1] + memIncrement;
+        }
+
+        cpuFreq = new int[interval];
+        memFreq = new int[interval];
+        Arrays.fill(cpuFreq, 0);
+        Arrays.fill(memFreq, 0);
+
+    }
+    private void updateMode(){
+
+        // Count the frequency of cpu and memory in those intervals
+        for(int i = 0; i < interval; i++){
+            double lowerBound = cpuBounds[i];
+            double upperBound = cpuBounds[i + 1];
+            if(containerCPU >= lowerBound && containerCPU <= upperBound){
+                cpuFreq[i] += 1;
+            }
+        }
+
+        for(int i = 0; i < interval; i++){
+            double lowerBound = memBounds[i];
+            double upperBound = memBounds[i + 1];
+            if(containerMem >= lowerBound && containerMem <= upperBound){
+                memFreq[i] += 1;
+            }
+        }
+
+        // find the most frequent index
+        int maxFreqCpu = 0;
+        int maxCpuIndex = 0;
+
+        int maxFreqMem = 0;
+        int maxMemIndex = 0;
+
+        for(int i = 0; i < interval; i++){
+            if(maxFreqCpu < cpuFreq[i]) {
+                maxFreqCpu = cpuFreq[i];
+                maxCpuIndex = i;
+            }
+
+            if(maxFreqMem < memFreq[i]) {
+                maxFreqMem = memFreq[i];
+                maxMemIndex = i;
+            }
+        }
+
+        // calculate the mode for cpu and memory
+        cpuMode = (cpuBounds[maxCpuIndex] + cpuBounds[maxCpuIndex + 1]) / 2;
+        memMode = (memBounds[maxMemIndex] + memBounds[maxMemIndex + 1]) / 2;
+    }
+
+
+    private void updateMedian(ArrayList<Double> cpuList, ArrayList<Double> memList){
+        if(cpuList.size() == 0){
+            cpuList.add(containerCPU);
+            memList.add(containerMem);
+            return;
+        }
+
+        // insert to the list
+        for(int i = 0; i < cpuList.size(); ++i){
+            if(containerCPU <= cpuList.get(i)){
+                cpuList.add(i, containerCPU);
+                break;
+            } else if(containerCPU > cpuList.get(i) && i == cpuList.size() - 1){
+                cpuList.add(containerCPU);
+                break;
+            }
+        }
+
+        for(int i = 0; i < memList.size() - 1; ++i){
+            if(containerMem <= memList.get(i)){
+                memList.add(i, containerMem);
+                break;
+            } else if(containerMem > memList.get(i) && i == memList.size() - 1){
+                memList.add(containerMem);
+                break;
+            }
+        }
+
+        // update the median value
+        if(cpuList.size() % 2 == 0){
+            CoCpuMedian = (cpuList.get(cpuList.size() / 2 - 1) + cpuList.get(cpuList.size() /  2)) / 2;
+        } else{
+            CoCpuMedian = cpuList.get((int) Math.floor(cpuList.size() / 2.0));
+        }
+
+        if(memList.size() % 2 == 0){
+            CoMemMedian = (memList.get(memList.size() / 2 - 1) + memList.get(memList.size() /  2)) / 2;
+        } else{
+            CoMemMedian = memList.get((int) Math.floor(memList.size() / 2.0));
+        }
+
+        normalizedCoCpuMedian = CoCpuMedian / PMCPU;
+        normalizedCoMemMedian = CoMemMedian / PMMEM;
+
+    }
+    private void updateMaxMinCpuMem(){
+        if(maxCpu == 0) {
+            maxCpu = containerCPU;
+        } else if(maxCpu < containerCPU){
+            maxCpu = containerCPU;
+        }
+
+        if(maxMem == 0) {
+            maxMem = containerMem;
+        } else if(maxMem < containerMem){
+            maxMem = containerMem;
+        }
+
+        if(minCpu == -1) {
+            minCpu = containerCPU;
+        } else if(minCpu > containerCPU){
+            minCpu = containerCPU;
+        }
+
+        if(minMem == -1) {
+            minMem = containerMem;
+        } else if(minMem > containerMem){
+            maxMem = containerMem;
+        }
+
+        normalizedMinCpu = minCpu / PMCPU;
+        normalizedMaxCpu = maxCpu / PMCPU;
+        normalizedMaxMem = maxMem / PMMEM;
+        normalizedMinMem = minMem / PMMEM;
+
+    }
+
+    /**
      * This is the main loop
      * @param state
      * @param ind
@@ -376,18 +805,30 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
 
             // initialize the resource lists
             ArrayList<Double> resultList = new ArrayList<Double>();
-            ArrayList<Double[]> pmResourceList = new ArrayList<Double[]>();
-            ArrayList<Double[]> pmActualUsageList = new ArrayList<Double[]>();
-            ArrayList<Double[]> vmResourceList = new ArrayList<Double[]>();
-//            ArrayList<ArrayList<Integer>> pmVMList = new ArrayList<ArrayList<Integer>>();
-            HashMap<Integer, Integer> VMPMMapping = new HashMap<>();
-            HashMap<Integer, Integer> VMIndexTypeMapping = new HashMap<>();
+            ArrayList<Double> comparedResultList = new ArrayList<Double>();
 
 
 
 
             // Loop through the testCases
-            for (int testCase = 0; testCase <= end - start; ++testCase) {
+            for (int testCase = 0; testCase <= end - start - 1; ++testCase) {
+
+
+                ArrayList<Double[]> pmResourceList = new ArrayList<Double[]>();
+                ArrayList<Double[]> pmActualUsageList = new ArrayList<Double[]>();
+                ArrayList<Double[]> vmResourceList = new ArrayList<Double[]>();
+//            ArrayList<ArrayList<Integer>> pmVMList = new ArrayList<ArrayList<Integer>>();
+                HashMap<Integer, Integer> VMPMMapping = new HashMap<>();
+                HashMap<Integer, Integer> VMIndexTypeMapping = new HashMap<>();
+
+                // Initialize data center
+                initializeDataCenter(testCase,
+                                    pmResourceList,
+                                    pmActualUsageList,
+                                    vmResourceList,
+                                    VMPMMapping,
+                                    VMIndexTypeMapping);
+
                 // Get all the containers
                 ArrayList<Double[]> containers= inputX.get(testCase);
 
@@ -395,12 +836,27 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
                 Double Energy = 0.0;
 
 
+
                 // Start simulation
                 for(int containerCount = 0; containerCount < containers.size(); ++containerCount) {
+
+                    ArrayList<Double> cpuList = new ArrayList<Double>();
+                    ArrayList<Double> memList = new ArrayList<Double>();
 
                     containerCPU = containers.get(containerCount)[0];
                     containerMem = containers.get(containerCount)[1];
                     containerOS = containers.get(containerCount)[2].intValue();
+
+
+                    // Find the maximum and minimum value for cpu and memory in the container history
+//                    updateMaxMinCpuMem();
+
+                    // Update the median value
+//                    updateMedian(cpuList, memList);
+
+                    // Calculate the mode for cpu and memory
+                    updateMode();
+
 
 
                     Integer choosedVM = null;
@@ -523,9 +979,23 @@ public class VMCreationProblem extends GPProblem implements SimpleProblemForm{
 
                 } // End one testCase
 
+                // clean the max/min
+                maxCpu = 0;
+                minCpu = -1;
+                maxMem = 0;
+                minMem = -1;
+
+                normalizedMaxCpu = 0;
+                normalizedMinCpu = -1;
+                normalizedMaxMem = 0;
+                normalizedMinMem = -1;
+
+
                 // calculate the average increase of allocating a container for a taskCase,
                 // We want to minimize this value
 //                System.out.println("Energy / containers.size() = " + Energy / containers.size());
+                comparedResultList.add(Energy);
+//                System.out.println("energy - sub = " + (Energy - benchmark.get(testCase)));
                 resultList.add(Energy / containers.size());
             } // End all testCases
 
